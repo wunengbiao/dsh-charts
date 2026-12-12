@@ -1,5 +1,5 @@
 /**
- * Host half of dsh-charts (0.1.2: in-app preview lightbox replaces OS fullscreen).
+ * Host half of dsh-charts.
  *
  * Serves the pinned Mermaid UMD build and the effective client config from
  * this plugin's own dependency tree, so the browser bundle stays tiny and the
@@ -8,11 +8,17 @@
  * `conversation.chat.markdown.fence`; no files, PNG conversion, or DOM
  * post-processing are involved.
  *
+ * The host also publishes the plugin's own chart-design skill
+ * (`skills/dsh-charts/SKILL.md`) into the DSH skill catalog, so the chart
+ * technique travels with the plugin instead of depending on an external
+ * project or an offline copy of one.
+ *
  * @module dsh-charts
  */
 import { createRequire } from 'node:module'
 import { readFile } from 'node:fs/promises'
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 
@@ -30,6 +36,13 @@ export const MERMAID_DIST_FILE = 'mermaid/dist/mermaid.min.js'
 /** Public file name under {@link DIST_PREFIX}. */
 export const MERMAID_BUNDLE = 'mermaid.min.js'
 
+/** Skill name published into the DSH skill catalog. */
+export const SKILL_NAME = 'dsh-charts'
+/** Directory that carries SKILL.md and its on-demand references. */
+export const SKILL_DIR = fileURLToPath(new URL('./skills/dsh-charts', import.meta.url))
+/** The skill document itself. */
+export const SKILL_FILE = join(SKILL_DIR, 'SKILL.md')
+
 /** Diagram themes mermaid ships; `auto` follows the GUI light/dark mode. */
 const THEMES = new Set(['auto', 'default', 'dark', 'neutral', 'forest', 'base'])
 
@@ -39,6 +52,122 @@ export const DEFAULT_CONFIG = Object.freeze({
   maxTextSize: 50000,
   maxEdges: 2000,
 })
+
+/**
+ * Parse the small YAML frontmatter subset a SKILL.md needs: `key: value`
+ * scalars plus the folded (`>`) and literal (`|`) block forms. Parsing it here
+ * keeps one document authoritative for both the DSH skill catalog and any
+ * other host that reads the same directory.
+ * @param {string} text
+ * @returns {{ attributes: Record<string, string>, body: string }}
+ */
+export function parseSkillDocument(text) {
+  const source = String(text)
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(source)
+  if (match === null) return { attributes: {}, body: source }
+
+  const attributes = {}
+  const lines = match[1].split(/\r?\n/)
+  let index = 0
+  while (index < lines.length) {
+    const pair = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(lines[index])
+    if (pair === null) {
+      index += 1
+      continue
+    }
+    const key = pair[1]
+    let value = pair[2].trim()
+    index += 1
+    if (value === '>' || value === '>-' || value === '|' || value === '|-') {
+      const block = []
+      while (index < lines.length && (lines[index].trim() === '' || /^\s+\S/.test(lines[index]))) {
+        block.push(lines[index].replace(/^ {2}/, ''))
+        index += 1
+      }
+      while (block.length > 0 && block[block.length - 1].trim() === '') block.pop()
+      value = value.startsWith('|')
+        ? block.join('\n')
+        : block.join(' ').replace(/\s+/g, ' ').trim()
+    } else if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
+      value = value.slice(1, -1)
+    }
+    attributes[key] = value
+  }
+  return { attributes, body: match[2] }
+}
+
+/**
+ * Load the packaged skill document.
+ * @returns {Promise<object>} a SkillDefinition-shaped value
+ */
+export async function loadSkillDefinition() {
+  const text = await readFile(SKILL_FILE, 'utf8')
+  const { attributes, body } = parseSkillDocument(text)
+  const name = attributes.name ?? SKILL_NAME
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) {
+    throw new Error(`dsh-charts: invalid skill name "${name}" in ${SKILL_FILE}`)
+  }
+  const description = (attributes.description ?? '').trim()
+  if (description === '') {
+    throw new Error(`dsh-charts: ${SKILL_FILE} needs a description in its frontmatter`)
+  }
+  const content = body.trim()
+  if (content === '') {
+    throw new Error(`dsh-charts: ${SKILL_FILE} has an empty body`)
+  }
+  return {
+    name,
+    description,
+    ...(attributes.whenToUse === undefined || attributes.whenToUse === ''
+      ? {}
+      : { whenToUse: attributes.whenToUse }),
+    invocation: { modelInvocable: true, userInvocable: true },
+    source: 'bundled',
+    provider: 'dsh-charts',
+    resourceBase: { kind: 'directory', path: SKILL_DIR },
+    path: SKILL_FILE,
+    content: `${content}\n`,
+  }
+}
+
+/**
+ * Build the borrowed skill provider registered on `ctx.skills`. A read failure
+ * is reported as an empty catalog rather than breaking every other plugin's
+ * skills, and `get` re-reads the document so edits land without a restart.
+ * @returns {{ name: string, list: Function, get: Function }}
+ */
+export function createSkillProvider() {
+  return {
+    name: 'dsh-charts',
+    async list() {
+      try {
+        const skill = await loadSkillDefinition()
+        return [{
+          name: skill.name,
+          description: skill.description,
+          ...(skill.whenToUse === undefined ? {} : { whenToUse: skill.whenToUse }),
+          invocation: skill.invocation,
+          source: skill.source,
+          provider: skill.provider,
+          rank: 100,
+          locator: { path: SKILL_FILE },
+          resourceBase: skill.resourceBase,
+          path: skill.path,
+        }]
+      } catch {
+        return []
+      }
+    },
+    async get(candidate) {
+      try {
+        const skill = await loadSkillDefinition()
+        return skill.name === candidate?.name ? skill : undefined
+      } catch {
+        return undefined
+      }
+    },
+  }
+}
 
 /**
  * Validate one patch-row config object at activation, so a typo fails loudly
@@ -148,6 +277,16 @@ export function apply(ctx, rawConfig) {
       return serveDistFile(distRoot, rel, res)
     },
   }), 'dsh-charts: mermaid asset route')
+  // Publish the chart-design skill through the layered skill registry. The
+  // service is optional: a composition without skills still renders fences.
+  const skills = ctx.get('skills')
+  if (skills !== undefined) {
+    try {
+      ctx.effect(() => skills.registerProvider(() => createSkillProvider()), 'dsh-charts: skill provider')
+    } catch (error) {
+      console.warn('[dsh-charts] cannot register the chart skill:', error instanceof Error ? error.message : error)
+    }
+  }
   // Ask every agent to answer diagram requests with a renderable fence instead
   // of writing an image file or converting one to PNG. Optional service: the
   // plugin still works when a deployment composes no system prompt.
@@ -157,6 +296,9 @@ export function apply(ctx, rawConfig) {
       'When the user asks for a diagram, chart, flow chart, sequence diagram, mind map, timeline, or any visual explanation, write it as a fenced code block in your reply:',
       '- mermaid fences for flowcharts, sequence diagrams, class diagrams, state diagrams, pie charts, xychart-beta bar/line charts, gantt, timeline, mindmap, quadrant, sankey, and treemap.',
       '- svg fences for a hand-written SVG, including custom statistical charts that mermaid cannot express.',
+      ...(skills === undefined
+        ? []
+        : ['- For a chart built from data (bars, lines, share, scatter, heatmap, waterfall, ranking, KPI), load the `dsh-charts` skill first and follow its layout, encoding, and self-check rules.']),
       'The Web conversation renders these fences inline as diagrams. Do not create image files, do not convert diagrams to PNG, and do not present a file unless the user explicitly asks for a downloadable file.',
     ].join('\n')
     ctx.effect(() => systemPrompt.section({

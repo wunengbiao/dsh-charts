@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { apply, validateConfig, DIST_PREFIX, CONFIG_ROUTE, MERMAID_BUNDLE } from '../index.js'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { JSDOM } from 'jsdom'
+import {
+  apply,
+  validateConfig,
+  parseSkillDocument,
+  loadSkillDefinition,
+  createSkillProvider,
+  SKILL_DIR,
+  SKILL_FILE,
+  DIST_PREFIX,
+  CONFIG_ROUTE,
+  MERMAID_BUNDLE,
+} from '../index.js'
 
 function setup(rawConfig) {
   const routes = []
@@ -78,4 +92,87 @@ test('contributes system prompt guidance when the service exists', () => {
   assert.equal(sections[0].name, 'dsh-charts')
   assert.match(sections[0].text, /mermaid fences/)
   assert.match(sections[0].text, /Do not create image files/)
+})
+
+test('parses the folded frontmatter of a SKILL.md', () => {
+  const parsed = parseSkillDocument('---\nname: demo\ndescription: >-\n  one line\n  and another\n---\n\n# Body\n')
+  assert.equal(parsed.attributes.name, 'demo')
+  assert.equal(parsed.attributes.description, 'one line and another')
+  assert.equal(parsed.body.trim(), '# Body')
+})
+
+test('packages the chart skill with a readable definition', async () => {
+  const skill = await loadSkillDefinition()
+  assert.equal(skill.name, 'dsh-charts')
+  assert.match(skill.description, /chart/i)
+  assert.match(skill.content, /## 1\. 输出契约/)
+  assert.deepEqual(skill.invocation, { modelInvocable: true, userInvocable: true })
+  assert.equal(skill.resourceBase.kind, 'directory')
+  assert.equal(skill.resourceBase.path, SKILL_DIR)
+  assert.equal(skill.path, SKILL_FILE)
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.ok(manifest.files.includes('skills'))
+})
+
+test('publishes the chart skill through the skills service', async () => {
+  const factories = []
+  const ctx = {
+    effect(callback) { callback(); return () => {} },
+    get(name) {
+      if (name !== 'skills') return undefined
+      return { registerProvider(create) { factories.push(create); return () => {} } }
+    },
+    webServer: { register() { return () => {} } },
+  }
+  apply(ctx, undefined)
+  assert.equal(factories.length, 1)
+
+  const provider = factories[0]({ signal: new AbortController().signal, invalidate() {} })
+  assert.equal(provider.name, 'dsh-charts')
+  const candidates = await provider.list({})
+  assert.equal(candidates.length, 1)
+  assert.equal(candidates[0].name, 'dsh-charts')
+  assert.equal(candidates[0].invocation.modelInvocable, true)
+  assert.equal(candidates[0].provider, 'dsh-charts')
+
+  const skill = await provider.get(candidates[0], {})
+  assert.match(skill.content, /## 7\. 交付前自检/)
+  assert.equal(await provider.get({ name: 'someone-else' }, {}), undefined)
+})
+
+test('system prompt points data charts at the packaged skill', () => {
+  const sections = []
+  const services = {
+    systemPrompt: { section(options) { sections.push(options); return () => {} } },
+    skills: { registerProvider() { return () => {} } },
+  }
+  const ctx = {
+    effect(callback) { callback(); return () => {} },
+    get(name) { return services[name] },
+    webServer: { register() { return () => {} } },
+  }
+  apply(ctx, undefined)
+  assert.equal(sections.length, 1)
+  assert.match(sections[0].text, /load the `dsh-charts` skill/)
+})
+
+test('all complete SVG fences in the skill render as valid XML', async () => {
+  const { window } = new JSDOM()
+  const parser = new window.DOMParser()
+  const files = [SKILL_FILE, join(SKILL_DIR, 'references/chart-grammar.md')]
+  let complete = 0
+  for (const file of files) {
+    const text = await readFile(file, 'utf8')
+    const fences = text.matchAll(/```svg\r?\n([\s\S]*?)```/g)
+    for (const [, body] of fences) {
+      const source = body.trim()
+      if (!source.startsWith('<svg')) continue
+      complete += 1
+      const doc = parser.parseFromString(source, 'image/svg+xml')
+      assert.equal(doc.getElementsByTagName('parsererror').length, 0, `${file}: ${source.slice(0, 80)}`)
+      assert.equal(doc.documentElement.localName, 'svg', file)
+      assert.ok(doc.documentElement.getAttribute('viewBox'), `${file} needs a viewBox`)
+    }
+  }
+  assert.ok(complete >= 2, `expected at least 2 complete SVG examples, found ${complete}`)
 })

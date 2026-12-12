@@ -219,3 +219,17 @@ test('inline diagram embeds are never height-capped or clipped', async () => {
   await act(async () => { root.unmount() })
   container.remove()
 })
+
+test('documented chart examples survive the SVG sanitizer', async () => {
+  const grammar = await readFile(new URL('../skills/dsh-charts/references/chart-grammar.md', import.meta.url), 'utf8')
+  const fences = [...grammar.matchAll(/```svg\r?\n([\s\S]*?)```/g)]
+    .map((match) => match[1].trim())
+    .filter((fence) => fence.startsWith('<svg'))
+  assert.ok(fences.length >= 2, 'the grammar ships complete SVG examples')
+  for (const fence of fences) {
+    const safe = api.sanitizeSvg(fence)
+    assert.match(safe, /^<svg/)
+    assert.doesNotMatch(safe, /<script/i)
+    assert.match(safe, /max-width:100%/)
+  }
+})
