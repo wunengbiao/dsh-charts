@@ -89,6 +89,7 @@ theme: auto 跟随 GUI 的亮/暗主题；固定值会覆盖自动判断。
 
 - Mermaid 固定 securityLevel: 'strict'，标签由 Mermaid 内置的 DOMPurify 清理，suppressErrorRendering 防止错误图落到页面角落。
 - 手写 SVG 在内联前经过清洗：移除 script、foreignObject、on* 事件属性、javascript:/外部 href，以及 @import/外部 url()；超过 2 MB 的 SVG 拒绝渲染。
+- 没有铺满画布底色的 SVG 会自动补一层白色底板，避免深色主题下深色线条与文字落到深色聊天背景上不可见；已经自带底色的卡片不受影响。
 - 渲染失败只显示错误与源码，不执行任何来自消息的脚本。
 
 ## 已知限制

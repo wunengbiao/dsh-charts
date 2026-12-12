@@ -91,6 +91,30 @@ test('sanitizeSvg rejects non-svg content', () => {
   assert.throws(() => api.sanitizeSvg('<svg><rect></svg>'), /invalid SVG|not <svg>/)
 })
 
+test('sanitizeSvg gives transparent charts a light plate instead of letting dark ink vanish', () => {
+  const transparent = api.sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60">'
+    + '<polyline points="0,60 100,0" fill="none" stroke="#1F2328"/></svg>')
+  assert.match(transparent, /background:#fff/)
+  assert.match(transparent, /padding:10px/)
+
+  const card = api.sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60">'
+    + '<rect width="100" height="60" fill="#F0EFEB"/><text x="8" y="20">Hi</text></svg>')
+  assert.doesNotMatch(card, /background:#fff/)
+
+  const partial = api.sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60">'
+    + '<rect width="20" height="20" fill="#fff"/></svg>')
+  assert.match(partial, /background:#fff/)
+
+  const paintServerOnly = api.sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60">'
+    + '<defs><clipPath id="c"><rect width="100" height="60"/></clipPath></defs>'
+    + '<path d="M0 60 L100 0" stroke="#111"/></svg>')
+  assert.match(paintServerOnly, /background:#fff/)
+
+  const styledRoot = api.sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60" style="background:#000">'
+    + '<path d="M0 60 L100 0" stroke="#fff"/></svg>')
+  assert.doesNotMatch(styledRoot, /background:#fff/)
+})
+
 test('messageOf flattens and truncates errors', () => {
   assert.equal(api.messageOf(new Error('a\n b')), 'a b')
   assert.ok(api.messageOf(new Error('x'.repeat(600))).length <= 421)
@@ -131,6 +155,21 @@ test('svg fence renders inline without a frame and opens preview on click', asyn
 
   await act(async () => { click(overlay.querySelector('.dshc-lb-stage')) })
   assert.equal(document.querySelector('.dshc-lb'), null, 'clicking the diagram closes the overlay')
+  await act(async () => { root.unmount() })
+  container.remove()
+})
+
+test('svg fence paints a light surface behind a transparent chart', async () => {
+  const SvgFence = registered.get('svg')
+  const { container, root } = setupRoot()
+  const code = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60">'
+    + '<polyline points="0,60 100,0" fill="none" stroke="#1F2328"/></svg>'
+  await act(async () => {
+    root.render(React.createElement(SvgFence, { lang: 'svg', code, streaming: false, children: null }))
+  })
+  const svg = container.querySelector('.dshc-embed .dshc-svg svg')
+  assert.ok(svg, 'transparent chart is rendered inline')
+  assert.match(svg.getAttribute('style'), /background:#fff/)
   await act(async () => { root.unmount() })
   container.remove()
 })

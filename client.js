@@ -167,6 +167,58 @@ window.__ModuleLoader__.load({
       return url.startsWith('#') || /^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(url)
     }
 
+    function numberAttribute(element, name, fallback) {
+      const value = parseFloat(element.getAttribute(name) || '')
+      return Number.isFinite(value) ? value : fallback
+    }
+
+    function insidePaintServer(element) {
+      let parent = element.parentNode
+      while (parent !== null && parent.localName !== undefined) {
+        const tag = parent.localName.toLowerCase()
+        if (tag === 'defs' || tag === 'clippath' || tag === 'mask' || tag === 'pattern' || tag === 'symbol') return true
+        parent = parent.parentNode
+      }
+      return false
+    }
+
+    // A transparent SVG lands on the conversation background. In the dark
+    // theme that background is nearly black, so a chart drawn with dark ink and
+    // no backdrop disappears. Treat a full-bleed opaque <rect> (or a root
+    // background style) as the chart owning its surface; otherwise the caller
+    // paints a light plate behind it.
+    function hasOpaqueBackdrop(root) {
+      const style = String(root.getAttribute('style') || '')
+      if (/background(?:-color)?\s*:\s*(?!\s*transparent)/i.test(style)) return true
+      const viewBox = String(root.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number)
+      const hasViewBox = viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0
+      const width = hasViewBox ? viewBox[2] : numberAttribute(root, 'width', 0)
+      const height = hasViewBox ? viewBox[3] : numberAttribute(root, 'height', 0)
+      if (!(width > 0 && height > 0)) return false
+      const left = hasViewBox ? viewBox[0] : 0
+      const top = hasViewBox ? viewBox[1] : 0
+      const right = left + width
+      const bottom = top + height
+      const rects = root.getElementsByTagName('rect')
+      for (let index = 0; index < rects.length; index += 1) {
+        const rect = rects[index]
+        if (insidePaintServer(rect)) continue
+        const x = numberAttribute(rect, 'x', 0)
+        const y = numberAttribute(rect, 'y', 0)
+        const w = numberAttribute(rect, 'width', 0)
+        const h = numberAttribute(rect, 'height', 0)
+        if (!(w > 0 && h > 0)) continue
+        if (x > left + 1 || y > top + 1 || x + w < right - 1 || y + h < bottom - 1) continue
+        const fill = String(rect.getAttribute('fill') || '').trim().toLowerCase()
+        if (fill === 'none' || fill === 'transparent') continue
+        const opacity = numberAttribute(rect, 'opacity', 1)
+        const fillOpacity = numberAttribute(rect, 'fill-opacity', 1)
+        if (opacity <= 0.8 || fillOpacity <= 0.8) continue
+        return true
+      }
+      return false
+    }
+
     function sanitizeSvg(code) {
       const text = String(code)
       if (text.length > MAX_SVG_BYTES) throw new Error('svg is larger than ' + MAX_SVG_BYTES + ' bytes')
@@ -209,7 +261,11 @@ window.__ModuleLoader__.load({
         root.setAttribute('viewBox', '0 0 ' + width + ' ' + height)
       }
       const style = root.getAttribute('style') || ''
-      root.setAttribute('style', (style ? style.replace(/;?\s*$/, '; ') : '') + 'max-width:100%;height:auto;')
+      let nextStyle = (style ? style.replace(/;?\s*$/, '; ') : '') + 'max-width:100%;height:auto;'
+      if (!hasOpaqueBackdrop(root)) {
+        nextStyle += 'background:#fff;border-radius:12px;padding:10px;box-sizing:border-box;'
+      }
+      root.setAttribute('style', nextStyle)
       return new XMLSerializer().serializeToString(root)
     }
 
