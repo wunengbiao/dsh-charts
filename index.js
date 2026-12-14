@@ -294,11 +294,12 @@ export function apply(ctx, rawConfig) {
   if (systemPrompt !== undefined) {
     const guidance = [
       'When the user asks for a diagram, chart, flow chart, sequence diagram, mind map, timeline, or any visual explanation, write it as a fenced code block in your reply:',
-      '- mermaid fences for flowcharts, sequence diagrams, class diagrams, state diagrams, pie charts, xychart-beta bar/line charts, gantt, timeline, mindmap, quadrant, sankey, and treemap.',
-      '- svg fences for a hand-written SVG, including custom statistical charts that mermaid cannot express.',
+      '- Default to a `svg` fence containing a complete hand-written <svg>. Use SVG for every statistical/data chart. Use SVG for structure diagrams too, except small simple ones that meet the mermaid exception below.',
+      '- A `mermaid` fence is allowed ONLY for a small, simple flow chart, state diagram, or sequence diagram with at most 8 nodes, at most 10 edges/messages, depth at most 3, labels no longer than 16 full-width-character equivalents, and no subgraphs, swimlanes, groups, or long cross-links.',
+      '- Everything else uses SVG: class, ER, gantt, timeline, mind map, architecture, quadrant, sankey, treemap, and hierarchy diagrams always use SVG, as does any diagram that exceeds a limit or that you are unsure about. Do not choose mermaid by default; its layout degrades badly with many nodes in this environment.',
       ...(skills === undefined
         ? []
-        : ['- For a chart built from data (bars, lines, share, scatter, heatmap, waterfall, ranking, KPI), load the `dsh-charts` skill first and follow its layout, encoding, and self-check rules.']),
+        : ['- Before drawing any chart or diagram, load the `dsh-charts` skill first and follow its selection, layout, and self-check rules.']),
       'The Web conversation renders these fences inline as diagrams. Do not create image files, do not convert diagrams to PNG, and do not present a file unless the user explicitly asks for a downloadable file.',
     ].join('\n')
     ctx.effect(() => systemPrompt.section({

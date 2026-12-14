@@ -1,14 +1,20 @@
 ---
 name: dsh-charts
 description: >-
-  Draw polished, self-contained statistical charts (bars, lines, share, scatter,
-  heatmap, waterfall, dumbbell, gauge, ranking) as inline SVG in a DSH
-  conversation, and pick the honest chart for a given data shape. Use when the
-  user asks for a chart, graph, plot, dashboard, data visualization, infographic,
-  trend, comparison, distribution, share, ranking, or KPI, or pastes a CSV/table
-  and wants it visualized. 触发词：图表、画图、数据可视化、统计图、柱状图、
-  折线图、饼图、环形图、散点图、热力图、瀑布图、哑铃图、仪表盘、排行榜、趋势、
-  对比、构成、分布、信息图。
+  Draw polished, self-contained charts and diagrams as inline SVG in a DSH
+  conversation. Covers statistical charts (bars, lines, share, scatter,
+  heatmap, waterfall, dumbbell, gauge, ranking) and structural diagrams
+  (flowcharts, sequence, state, class/ER, gantt, timeline, mind map,
+  architecture, quadrant, sankey, treemap, hierarchy). Default to SVG; use
+  mermaid only for a small, simple flow/state/sequence diagram (at most 8
+  nodes, 10 edges, depth 3, short labels, no subgraphs/groups/swimlanes) and
+  use hand-written SVG for everything else. Use when the user asks for a
+  chart, graph, plot, diagram, flowchart, sequence diagram, state diagram,
+  class diagram, ER diagram, gantt, timeline, mind map, architecture, or
+  other visual explanation, or pastes a CSV/table and wants it visualized.
+  触发词：图表、画图、示意图、流程图、时序图、状态图、类图、架构图、思维导图、
+  甘特图、时间线、数据可视化、统计图、柱状图、折线图、饼图、环形图、散点图、
+  热力图、瀑布图、哑铃图、仪表盘、排行榜、趋势、对比、构成、分布、信息图。
 ---
 
 # dsh-charts — 会话内图表
@@ -17,8 +23,8 @@ description: >-
 
 ## 1. 输出契约
 
-- **统计图**（比较、趋势、占比、分布、相关、排名、进度）→ 一个 ` ```svg ` 围栏。
-- **结构图**（流程、时序、类图、状态机、甘特、思维导图、象限、桑基、树图）→ ` ```mermaid ` 围栏，交给插件里的 mermaid 引擎。
+- **默认 SVG**：统计图（比较、趋势、占比、分布、相关、排名、进度）和结构图（流程、时序、状态、类图、ER、甘特、时间线、思维导图、架构、象限、桑基、树图、层级）都输出一个 ` ```svg ` 围栏，内含完整 `<svg>`。
+- **mermaid 只是例外**：只有“节点少且简单”的小型**流程图 / 状态图 / 时序图**可以用 ` ```mermaid ` 围栏，且必须同时满足第 3 节的全部门槛。达不到门槛、类型不在列表里、或拿不准 → 手写 SVG。
 - 围栏里只放图本身：不包 `<html>`/`<body>`，不写 `<script>`、`<foreignObject>`，不引用外部 `href`、`url()`、字体、图片或 CDN。
 - 每张图自带纸色底 `#F0EFEB` 与墨色文字 `#1C1C1A`，亮色和暗色 GUI 下都成立；不要假设页面背景是什么颜色。
 - **一个围栏只画一张图、只讲一个结论。** 有多个结论就输出多个围栏，不要拼成一张信息过载的大图。
@@ -41,7 +47,7 @@ description: >-
 | 单值进度（0–100%） | 刻度表盘，100 根刻度 | 进度条 + 数字 |
 | 排名 | 横排刻度行 | 竖排梯档柱 |
 | 多系列构成随时间 | 堆叠梯档 | 河流图 |
-| 层级 / 归属 | mermaid 树图 | 矩形树图（手写） |
+| 层级 / 归属 | SVG 缩进树或分层框 | 矩形树图 |
 
 补充判断：
 
@@ -49,9 +55,43 @@ description: >-
 - 类目名是长中文或句子：横排；竖排会旋转标签，直接放弃。
 - 饼图只在 ≤4 块、且用户确实要看“占比感”时用刻度环替代；不要交默认饼图。
 - 双 Y 轴容易制造伪相关，不用；要对比两个量纲就画两张图。
-- 结构图能用 mermaid 就用 mermaid：xychart-beta 的样式不可控，统计图不要塞进去。
+- 结构图一律先按第 3 节判断；默认手写 SVG。xychart-beta 的样式不可控，统计图不要塞进去。
 
-## 3. 视觉系统（Mono）
+## 3. 结构图：mermaid 门槛与 SVG 选型
+
+**默认用 SVG 画结构图。** mermaid 的自动布局在节点多、分支多或跨层连线多时容易拥挤、交叉、越界，所以只把它留给一眼就能读完的小图。
+
+**mermaid 必须同时满足以下全部条件**（任何一条不满足就手写 SVG）：
+
+| 门槛 | 上限 |
+| --- | --- |
+| 类型 | 只能是流程图、状态图或时序图 |
+| 节点 | ≤ 8 个（方框、圆、参与者、状态各算 1 个） |
+| 连线 / 消息 | ≤ 10 条（每条箭头算 1 条） |
+| 层级 / 调用深度 | ≤ 3 层 |
+| 标签 | 每个 ≤ 16 个全角字符（中文按 1 个算，英文/数字按半个算），只写短名，不写句子 |
+| 结构 | 单一主线或浅层分支；无子图、泳道、分组、长距离跨线、密集交叉、回环嵌套 |
+
+- **不在允许类型里的一律 SVG**：类图、ER 图、甘特图、时间线、思维导图、架构图、象限图、桑基图、树图、层级图。节点再少也用 SVG。
+- 写 mermaid 前数一遍节点、箭头、层数和最长标签；数不清、会拥挤、或拿不准时 → SVG。
+- 已有的 mermaid 围栏仍由插件渲染；这条规则只决定新图用什么。
+
+选型参考（全部输出 ` ```svg `）：
+
+| 结构 | SVG 画法 |
+| --- | --- |
+| 流程图 / 状态机 | 分行分层摆放圆角节点盒，直线/正交连线 + 本地箭头 marker |
+| 时序图 | 顶部参与者框 + 虚线生命线，消息按编号自上而下，箭头对齐 |
+| 类图 / ER | 带标题栏与分隔线的 compartment 盒，继承/关联线标注关系 |
+| 架构图 | 横向分层色带，层内并排服务盒，跨层连线克制 |
+| 思维导图 / 树 / 层级 | 缩进分层或左右树，elbow 连线，节点宽度按文字估算 |
+| 甘特 / 时间线 | 顶部时间轴 + 行标签 + 横条，竖参考线浅而细 |
+| 象限 | 2×2 等分网格 + 轴标签 + 点/标签 |
+| 桑基 / 树图 | 带宽或面积按数值比例映射，标签直接贴在图元上 |
+
+具体骨架、坐标公式和可复制示例见 `references/structure-grammar.md`；统计图见 `references/chart-grammar.md`。
+
+## 4. 视觉系统（Mono）
 
 只有灰阶。明度即数据：最重要的元素最黑，越次要越浅。
 
@@ -70,7 +110,7 @@ description: >-
 - 最小字号：480 宽半宽卡 6.5px，960 宽通栏 5.5px。装不下就删次要标签或换横排，绝不缩到下限以下。
 - 动效可选：只用 CSS，并配 `@media (prefers-reduced-motion: reduce)` 降级；聊天里默认静态更稳。
 
-## 4. 卡片版式
+## 5. 卡片版式
 
 ```
 480 × 356（半宽）或 960 × 420（通栏）
@@ -88,7 +128,7 @@ source x=W/2 y=330, 7px/600, 全大写, letter-spacing .12em, fill=#C6C5BF, 居�
 - 插件按消息宽度缩放，根 `<svg>` 写 `viewBox` 与 `width="100%"`，不要写死像素宽高。
 - 半宽图放不下两个系列的图例时，删图例改标题里的 `before → now`，不要加长篇注释。
 
-## 5. 编码诚实（硬规则）
+## 6. 编码诚实（硬规则）
 
 - 长度和位置从 0 起；**柱状图不断轴**。遇到极端值三选一：让极端值冲天；主图 + 放大镜小图；撕柱不撕轴并在副标题写明。
 - 面积或半径编码数值时用 `sqrt(值)` 映射，禁止直接拿数值当半径。
@@ -99,29 +139,32 @@ source x=W/2 y=330, 7px/600, 全大写, letter-spacing .12em, fill=#C6C5BF, 居�
 - 颜色不能是唯一线索：类目靠位置和标签区分；色觉异常读者去掉颜色后结构仍需成立。
 - 根元素写 `role="img"`，并提供 `<title>` 与 `<desc>`；文本中的 `&`、`<`、`>` 必须转义为 `&amp;`、`&lt;`、`&gt;`。
 
-## 6. 绘制流程
+## 7. 绘制流程
 
-1. 读 `references/chart-grammar.md`：里面有卡片骨架、7 种图型的公式与可复制片段。
-2. 按第 2 节锁定一种图型；不要在一张图里混用两种世界观（例如既有梯档柱又有粗色块）。
-3. 用第 3、4 节的 token 与坐标画骨架，再替换数据；保留配方的几何关系（刻度间距、胶囊端、发丝线宽）。
-4. 把标签换成用户的语言与单位（`$`、`%`、ms、人、单），数字保留合理精度。
-5. 按第 7 节自检，再输出围栏。围栏外只补一句“图型 + 数据口径”，不要复述代码。
+1. 先判图型：统计图读 `references/chart-grammar.md`，结构图读 `references/structure-grammar.md`。里面有卡片骨架、图型公式与可复制片段。
+2. 只有小型流程图 / 状态图 / 时序图且逐项通过第 3 节门槛时才用 mermaid；其余一律锁定 SVG 方案。
+3. 按第 2 节锁定一种图型；不要在一张图里混用两种世界观（例如既有梯档柱又有粗色块）。
+4. 用第 4、5 节的 token 与坐标画骨架，再替换数据；保留配方的几何关系（刻度间距、胶囊端、发丝线宽）。
+5. 把标签换成用户的语言与单位（`$`、`%`、ms、人、单），数字保留合理精度。
+6. 按第 8 节自检，再输出围栏。围栏外只补一句“图型 + 数据口径”，不要复述代码。
 
-## 7. 交付前自检
+## 8. 交付前自检
 
 1. 每个数值都能在图上找到对应的长度、位置、面积或明度？
-2. 柱状图从 0 起、没有断轴？面积用了 `sqrt`？
-3. 标题是结论而不是图型名？副标题说清了图例、时间范围和口径？
-4. 最小字号达标（6.5 / 5.5）？标签之间、标签与图元之间不重叠？
-5. 只有 Mono 灰阶？没有混入彩色、渐变、阴影、发光或 3D？
-6. 卡片自带纸色背景？暗色 GUI 下文字与线条仍然看得清？
-7. 一个围栏只有一个结论？多张图之间没有重复结论？
-8. 没有 `<script>`、`<foreignObject>`、外部 URL？XML 标签全部闭合，`&` 已转义？
-9. 颜色之外还有位置、标签或形状线索？
-10. 缩到 50% 宽还能读吗？读不出来就减元素，而不是缩字号。
+2. 用了 mermaid 吗？只允许小型流程图 / 状态图 / 时序图，且逐项满足第 3 节门槛（类型、≤8 节点、≤10 边/消息、≤3 层、短标签、无子图/分组/跨线）；任一不满足或拿不准，就改画 SVG。
+3. 柱状图从 0 起、没有断轴？面积用了 `sqrt`？
+4. 标题是结论而不是图型名？副标题说清了图例、时间范围和口径？
+5. 最小字号达标（6.5 / 5.5）？标签之间、标签与图元之间不重叠？
+6. 只有 Mono 灰阶？没有混入彩色、渐变、阴影、发光或 3D？
+7. 卡片自带纸色背景？暗色 GUI 下文字与线条仍然看得清？
+8. 一个围栏只有一个结论？多张图之间没有重复结论？
+9. 没有 `<script>`、`<foreignObject>`、外部 URL？XML 标签全部闭合，`&` 已转义？
+10. 颜色之外还有位置、标签或形状线索？
+11. 缩到 50% 宽还能读吗？读不出来就减元素，而不是缩字号。
 
-## 8. 明确不做
+## 9. 明确不做
 
+- 默认用 mermaid 画结构图，或把节点多、分支密、跨线多的图画成 mermaid。
 - 断轴柱状图、3D、发光、玻璃拟态、阴影、渐变。
 - 5 个以上类目的默认饼图，或拿多色相画单序列。
 - 双 Y 轴、无依据的截断、把无关指标塞进同一张图。

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "会话内图表",
-    "description": "把 mermaid 与 svg 代码围栏直接渲染在会话消息里，并内置自包含的图表设计技能；不生成文件、不转 PNG、不依赖外部图表项目。",
+    "description": "默认用 SVG 画统计图与结构图，mermaid 仅用于节点少且简单的结构图；把 svg 与 mermaid 代码围栏直接渲染在会话消息里，并内置自包含的图表设计技能；不生成文件、不转 PNG、不依赖外部图表项目。",
     "detail": "README.md"
   }
 }

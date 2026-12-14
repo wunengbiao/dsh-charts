@@ -321,16 +321,22 @@ test('inline diagram embeds are never height-capped or clipped', async () => {
   container.remove()
 })
 
-test('documented chart examples survive the SVG sanitizer', async () => {
-  const grammar = await readFile(new URL('../skills/dsh-charts/references/chart-grammar.md', import.meta.url), 'utf8')
-  const fences = [...grammar.matchAll(/```svg\r?\n([\s\S]*?)```/g)]
-    .map((match) => match[1].trim())
-    .filter((fence) => fence.startsWith('<svg'))
-  assert.ok(fences.length >= 2, 'the grammar ships complete SVG examples')
-  for (const fence of fences) {
-    const safe = api.sanitizeSvg(fence)
-    assert.match(safe, /^<svg/)
-    assert.doesNotMatch(safe, /<script/i)
-    assert.match(safe, /max-width:100%/)
+test('documented chart and structure examples survive the SVG sanitizer', async () => {
+  const names = ['chart-grammar.md', 'structure-grammar.md']
+  let count = 0
+  for (const name of names) {
+    const grammar = await readFile(new URL(`../skills/dsh-charts/references/${name}`, import.meta.url), 'utf8')
+    const fences = [...grammar.matchAll(/```svg\r?\n([\s\S]*?)```/g)]
+      .map((match) => match[1].trim())
+      .filter((fence) => fence.startsWith('<svg'))
+    assert.ok(fences.length >= 2, `${name} ships complete SVG examples`)
+    for (const fence of fences) {
+      const safe = api.sanitizeSvg(fence)
+      assert.match(safe, /^<svg/)
+      assert.doesNotMatch(safe, /<script/i)
+      assert.match(safe, /max-width:100%/)
+      count += 1
+    }
   }
+  assert.ok(count >= 4, 'both grammars ship complete SVG examples')
 })

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Inline diagrams",
-    "description": "Render mermaid and svg fences inline and ship a self-contained chart-design skill, without files, PNG conversion, or an external chart project.",
+    "description": "Draw charts and structure diagrams as SVG by default, reserving mermaid for small, simple diagrams; render svg and mermaid fences inline and ship a self-contained chart-design skill, without files, PNG conversion, or an external chart project.",
     "detail": "README.md"
   }
 }

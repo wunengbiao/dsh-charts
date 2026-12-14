@@ -2,7 +2,7 @@
 
 Recipes for the `dsh-charts` skill. Each one is a card that can be copied directly into a ` ```svg ` fence. Replace the data and labels; keep the geometry.
 
-Shared rules live in `SKILL.md` §3–§5. This file only covers coordinates, formulas, and concrete SVG.
+Shared rules live in `SKILL.md` §4–§6. This file only covers statistical-chart coordinates, formulas, and concrete SVG; structure diagrams (flow, sequence, state, class/ER, architecture, tree, timeline) use `structure-grammar.md`.
 
 ## 0. Card skeleton
 

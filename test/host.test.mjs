@@ -90,7 +90,11 @@ test('contributes system prompt guidance when the service exists', () => {
   apply(ctx, undefined)
   assert.equal(sections.length, 1)
   assert.equal(sections[0].name, 'dsh-charts')
-  assert.match(sections[0].text, /mermaid fences/)
+  assert.match(sections[0].text, /Default to a `svg` fence/)
+  assert.match(sections[0].text, /at most 8 nodes/)
+  assert.match(sections[0].text, /at most 10 edges\/messages/)
+  assert.match(sections[0].text, /Do not choose mermaid by default/)
+  assert.doesNotMatch(sections[0].text, /mermaid fences for flowcharts/)
   assert.match(sections[0].text, /Do not create image files/)
 })
 
@@ -136,11 +140,24 @@ test('publishes the chart skill through the skills service', async () => {
   assert.equal(candidates[0].provider, 'dsh-charts')
 
   const skill = await provider.get(candidates[0], {})
-  assert.match(skill.content, /## 7\. 交付前自检/)
+  assert.match(skill.content, /## 8\. 交付前自检/)
   assert.equal(await provider.get({ name: 'someone-else' }, {}), undefined)
 })
 
-test('system prompt points data charts at the packaged skill', () => {
+test('skill defaults to SVG and caps mermaid at small, simple diagrams', async () => {
+  const skill = await loadSkillDefinition()
+  assert.match(skill.description, /Default to SVG/i)
+  assert.match(skill.description, /flowchart/i)
+  assert.match(skill.content, /默认 SVG/)
+  assert.match(skill.content, /只能是流程图、状态图或时序图/)
+  assert.match(skill.content, /≤ 8 个/)
+  assert.match(skill.content, /≤ 10 条/)
+  assert.match(skill.content, /≤ 3 层/)
+  assert.match(skill.content, /≤ 16 个全角字符/)
+  assert.match(skill.content, /类图、ER 图、甘特图、时间线、思维导图、架构图、象限图、桑基图、树图、层级图。节点再少也用 SVG/)
+})
+
+test('system prompt points every chart or diagram at the packaged skill', () => {
   const sections = []
   const services = {
     systemPrompt: { section(options) { sections.push(options); return () => {} } },
@@ -153,13 +170,17 @@ test('system prompt points data charts at the packaged skill', () => {
   }
   apply(ctx, undefined)
   assert.equal(sections.length, 1)
-  assert.match(sections[0].text, /load the `dsh-charts` skill/)
+  assert.match(sections[0].text, /Before drawing any chart or diagram, load the `dsh-charts` skill/)
 })
 
 test('all complete SVG fences in the skill render as valid XML', async () => {
   const { window } = new JSDOM()
   const parser = new window.DOMParser()
-  const files = [SKILL_FILE, join(SKILL_DIR, 'references/chart-grammar.md')]
+  const files = [
+    SKILL_FILE,
+    join(SKILL_DIR, 'references/chart-grammar.md'),
+    join(SKILL_DIR, 'references/structure-grammar.md'),
+  ]
   let complete = 0
   for (const file of files) {
     const text = await readFile(file, 'utf8')
