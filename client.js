@@ -59,8 +59,8 @@ window.__ModuleLoader__.load({
       'body[data-ds-dark-theme] .dshc-lb{background:rgba(0,0,0,.84)}',
       '.dshc-lb-stage{position:absolute;inset:0;z-index:1;overflow:auto;display:flex;padding:64px 24px 96px;overscroll-behavior:contain;cursor:zoom-out}',
       '.dshc-lb-stage.dshc-dragging{cursor:grabbing;user-select:none}',
-      '.dshc-lb-zoom{margin:auto;display:block;width:100%;text-align:center;pointer-events:none}',
-      '.dshc-lb-zoom svg{display:inline-block;max-width:100%;height:auto;pointer-events:auto;cursor:zoom-out}',
+      '.dshc-lb-zoom{flex:0 0 auto;margin:auto;display:block;width:100%;text-align:center;pointer-events:none}',
+      '.dshc-lb-zoom svg{display:inline-block;width:100%!important;max-width:100%!important;height:auto!important;pointer-events:auto;cursor:zoom-out}',
       '.dshc-lb-zoom-bar{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:2px;padding:4px 6px;border-radius:999px;background:rgba(255,255,255,.92);color:#1f2328;box-shadow:0 10px 36px rgba(0,0,0,.18);backdrop-filter:blur(10px);cursor:default}',
       'body[data-ds-dark-theme] .dshc-lb-zoom-bar{background:rgba(24,28,34,.9);color:#e8edf3;box-shadow:0 10px 36px rgba(0,0,0,.5)}',
       '.dshc-lb-btn{border:0;background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer;padding:5px 10px;border-radius:8px;white-space:nowrap}',
@@ -304,6 +304,35 @@ window.__ModuleLoader__.load({
       return React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
     }
 
+    const ZOOM_MIN = 0.5
+    const ZOOM_MAX = 5
+    const ZOOM_BUTTON_STEP = 0.25
+    const ZOOM_WHEEL_STEP = 0.15
+
+    function clampZoom(value) {
+      return Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value)) * 100) / 100
+    }
+
+    // The preview scales by growing the stage box, not by CSS zoom: a zoomed
+    // element whose width is 100% keeps resolving that percentage against the
+    // unzoomed parent, so zoom cancels itself out and the chart never changes
+    // size. 100% therefore means "fit the viewport width", and any factor above
+    // 1 widens the box past it, which the stage can then scroll.
+    function previewWidth(fitWidth, zoom) {
+      const width = Number(fitWidth)
+      return Number.isFinite(width) && width > 0 ? Math.round(width * zoom) : 0
+    }
+
+    // Keep the point under the viewport center in place while zooming, so a 2×
+    // zoom does not jump to the top-left corner of the chart.
+    function centerAnchor(stage) {
+      if (stage === null || stage.scrollWidth <= 0 || stage.scrollHeight <= 0) return null
+      return {
+        rx: (stage.scrollLeft + stage.clientWidth / 2) / stage.scrollWidth,
+        ry: (stage.scrollTop + stage.clientHeight / 2) / stage.scrollHeight,
+      }
+    }
+
     function mountStyles() {
       const style = document.createElement('style')
       style.setAttribute('data-dsh-charts', '')
@@ -315,11 +344,13 @@ window.__ModuleLoader__.load({
     function PreviewOverlay(props) {
       const t = props.t
       const [zoom, setZoom] = React.useState(1)
+      const [fitWidth, setFitWidth] = React.useState(0)
       const [dragging, setDragging] = React.useState(false)
       const overlayRef = React.useRef(null)
       const stageRef = React.useRef(null)
       const startRef = React.useRef(null)
       const movedRef = React.useRef(false)
+      const anchorRef = React.useRef(null)
 
       React.useEffect(() => {
         const previous = document.body.style.overflow
@@ -333,16 +364,42 @@ window.__ModuleLoader__.load({
         }
       }, [props.onClose])
 
+      React.useLayoutEffect(() => {
+        const stage = stageRef.current
+        if (stage === null) return undefined
+        const measure = () => {
+          let padLeft = 0
+          let padRight = 0
+          try {
+            const style = window.getComputedStyle(stage)
+            padLeft = parseFloat(style.paddingLeft) || 0
+            padRight = parseFloat(style.paddingRight) || 0
+          } catch (error) { /* computed style unavailable */ }
+          const width = stage.clientWidth - padLeft - padRight
+          if (width > 0) setFitWidth((previous) => (previous === width ? previous : width))
+        }
+        measure()
+        window.addEventListener('resize', measure)
+        return () => window.removeEventListener('resize', measure)
+      }, [])
+
+      React.useLayoutEffect(() => {
+        const stage = stageRef.current
+        const anchor = anchorRef.current
+        if (stage === null || anchor === null) return
+        anchorRef.current = null
+        stage.scrollLeft = anchor.rx * stage.scrollWidth - stage.clientWidth / 2
+        stage.scrollTop = anchor.ry * stage.scrollHeight - stage.clientHeight / 2
+      }, [zoom])
+
       React.useEffect(() => {
         const overlay = overlayRef.current
         const stage = stageRef.current
         if (overlay === null || stage === null) return undefined
         const zoomByWheel = (event) => {
           event.preventDefault()
-          setZoom((value) => {
-            const next = value + (event.deltaY > 0 ? -0.15 : 0.15)
-            return Math.round(Math.min(5, Math.max(0.5, next)) * 100) / 100
-          })
+          anchorRef.current = centerAnchor(stage)
+          setZoom((value) => clampZoom(value + (event.deltaY > 0 ? -ZOOM_WHEEL_STEP : ZOOM_WHEEL_STEP)))
         }
         const holdBackground = (event) => { event.preventDefault() }
         stage.addEventListener('wheel', zoomByWheel, { passive: false })
@@ -390,7 +447,8 @@ window.__ModuleLoader__.load({
         props.onClose()
       }
       const changeZoom = (delta) => {
-        setZoom((value) => Math.round(Math.min(5, Math.max(0.5, value + delta)) * 100) / 100)
+        anchorRef.current = centerAnchor(stageRef.current)
+        setZoom((value) => clampZoom(value + delta))
       }
       return ReactDOM.createPortal(
         h('div', {
@@ -413,21 +471,21 @@ window.__ModuleLoader__.load({
           },
             h('div', {
               className: 'dshc-lb-zoom',
-              style: { zoom: String(zoom) },
+              style: previewWidth(fitWidth, zoom) > 0 ? { width: previewWidth(fitWidth, zoom) + 'px' } : undefined,
               dangerouslySetInnerHTML: { __html: props.svg },
             }),
           ),
           h('div', { className: 'dshc-lb-zoom-bar', onClick: (event) => { event.stopPropagation() } },
             h('button', {
               type: 'button', className: 'dshc-lb-btn', 'aria-label': t.zoomOut, title: t.zoomOut,
-              onClick: () => { changeZoom(-0.25) },
+              onClick: () => { changeZoom(-ZOOM_BUTTON_STEP) },
             }, '−'),
             h('span', { className: 'dshc-lb-zoomlabel' }, Math.round(zoom * 100) + '%'),
             h('button', {
               type: 'button', className: 'dshc-lb-btn', 'aria-label': t.zoomIn, title: t.zoomIn,
-              onClick: () => { changeZoom(0.25) },
+              onClick: () => { changeZoom(ZOOM_BUTTON_STEP) },
             }, '+'),
-            h('button', { type: 'button', className: 'dshc-lb-btn', onClick: () => { setZoom(1) } }, t.reset),
+            h('button', { type: 'button', className: 'dshc-lb-btn', onClick: () => { changeZoom(1 - zoom) } }, t.reset),
           ),
         ),
         document.body,
@@ -586,6 +644,8 @@ window.__ModuleLoader__.load({
       sanitizeSvg,
       createUiStore,
       renderMermaidSvg,
+      clampZoom,
+      previewWidth,
     }
 
     return { name: 'dsh-charts', inject: ['slots'], apply }

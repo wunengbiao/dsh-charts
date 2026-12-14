@@ -1,6 +1,6 @@
 {
   "name": "dsh-charts",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "DSH 插件：在会话中把 mermaid 与 svg 代码围栏直接渲染成图表，并内置一套自包含的图表设计技能（选型、Mono 灰阶、版式、编码诚实与自检），不依赖外部图表项目。DeepSeek Harness plugin that renders mermaid and svg fences inline and ships a self-contained chart-design skill.",
   "type": "module",
   "main": "./index.js",

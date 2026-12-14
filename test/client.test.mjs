@@ -228,6 +228,68 @@ test('preview supports zoom and closes on Escape', async () => {
   await act(async () => { root.unmount() })
   container.remove()
 })
+
+test('preview zoom has bounds and a fit-relative width', () => {
+  assert.equal(api.clampZoom(0.1), 0.5)
+  assert.equal(api.clampZoom(9), 5)
+  assert.equal(api.clampZoom(1.333), 1.33)
+  assert.equal(api.previewWidth(1200, 1), 1200)
+  assert.equal(api.previewWidth(1200, 2.5), 3000)
+  assert.equal(api.previewWidth(0, 2), 0)
+})
+
+test('preview zoom actually grows the chart box instead of cancelling itself out', async () => {
+  // Regression: 0.2.1 put CSS `zoom` on a wrapper with width:100%, so the
+  // percentage resolved against the unzoomed parent and the chart kept the
+  // same pixel size at 50% and at 300%.
+  const SvgFence = registered.get('svg')
+  const { container, root } = setupRoot()
+  const widthDescriptor = Object.getOwnPropertyDescriptor(dom.window.HTMLElement.prototype, 'clientWidth')
+  const computed = dom.window.getComputedStyle
+  Object.defineProperty(dom.window.HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get() { return this.classList && this.classList.contains('dshc-lb-stage') ? 1200 : 0 },
+  })
+  dom.window.getComputedStyle = (element) => (element && element.classList && element.classList.contains('dshc-lb-stage')
+    ? { paddingLeft: '0px', paddingRight: '0px' }
+    : computed.call(dom.window, element))
+  try {
+    const code = '<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 960 420"><rect width="960" height="420" fill="#F0EFEB"/></svg>'
+    await act(async () => {
+      root.render(React.createElement(SvgFence, { lang: 'svg', code, streaming: false, children: null }))
+    })
+    const overlay = await openPreview(container)
+    const box = () => overlay.querySelector('.dshc-lb-zoom')
+    const label = () => overlay.querySelector('.dshc-lb-zoomlabel').textContent
+    const zoomIn = overlay.querySelector('button[aria-label="放大"]')
+    const zoomOut = overlay.querySelector('button[aria-label="缩小"]')
+    const reset = [...overlay.querySelectorAll('.dshc-lb-btn')].find((button) => button.textContent === '重置')
+
+    assert.equal(box().style.width, '1200px', '100% fits the preview viewport')
+    assert.doesNotMatch(box().getAttribute('style') || '', /zoom/i, 'no CSS zoom, which width:100% would cancel out')
+
+    await act(async () => { click(zoomIn) })
+    assert.equal(label(), '125%')
+    assert.equal(box().style.width, '1500px', 'zoom in widens the box past the viewport')
+
+    await act(async () => { click(zoomOut); click(zoomOut); click(zoomOut) })
+    assert.equal(label(), '50%')
+    assert.equal(box().style.width, '600px', 'zoom out shrinks below fit width')
+
+    await act(async () => { click(zoomOut) })
+    assert.equal(label(), '50%', 'zoom stops at the lower bound')
+
+    await act(async () => { click(reset) })
+    assert.equal(label(), '100%')
+    assert.equal(box().style.width, '1200px')
+  } finally {
+    dom.window.getComputedStyle = computed
+    if (widthDescriptor) Object.defineProperty(dom.window.HTMLElement.prototype, 'clientWidth', widthDescriptor)
+    await act(async () => { root.unmount() })
+    container.remove()
+  }
+})
+
 test('inline diagram embeds are never height-capped or clipped', async () => {
   // Regression: 0.1.2 wrapped every diagram in a framed box capped at
   // min(72vh, 760px) with its own scroll area. On macOS the overlay scrollbar
